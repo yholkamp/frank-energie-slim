@@ -168,10 +168,17 @@ class FrankEnergie:
 
         return self.query(query)
 
-    def get_smart_battery_session(self, device_id, date):
+    def get_smart_battery_session(self, device_id, date, include_intervals=True):
         if not self.auth:
             raise Exception("Authentication required")
 
+        intervals = """
+                        intervals {
+                            intervalStart
+                            intervalEnd
+                            isCongestion
+                            status
+                        }""" if include_intervals else ""
         query = {
             "query": """
                 query SmartBatterySession($date: String!, $deviceId: String!) {
@@ -192,16 +199,10 @@ class FrankEnergie:
                         breakdownFrankSlim
                         breakdownTradingResult
                         chargedVolume
-                        dischargedVolume
-                        intervals {
-                            intervalStart
-                            intervalEnd
-                            isCongestion
-                            status
-                        }
+                        dischargedVolume%s
                     }
                 }
-            """,
+            """ % intervals,
             "operationName": "SmartBatterySession",
             "variables": {
                 "deviceId": device_id,

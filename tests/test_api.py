@@ -128,6 +128,10 @@ class TestFrankEnergie(unittest.TestCase):
         session = response['data']['smartBatterySession']
         self.assertEqual(session['breakdownCongestionCompensation']['amount'], 0.42)
 
+        client.get_smart_battery_session("Battery1", datetime(2026, 11, 10), False)
+        self.assertNotIn("intervals", mock_post.call_args.kwargs['json']['query'])
+        self.assertIn("breakdownTradingResult", mock_post.call_args.kwargs['json']['query'])
+
     @patch('custom_components.frank_energie_slim.api.requests.post')
     def test_queries_request_congestion_fields(self, mock_post):
         mock_post.return_value.json.return_value = {"data": {}}

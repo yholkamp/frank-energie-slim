@@ -10,12 +10,12 @@ from custom_components.frank_energie_slim.const import AUTH_REQUIRED
 from custom_components.frank_energie_slim.coordinator import (
     BatteryHistory,
     FrankSlimCoordinator,
-    augment_session,
     combine_days,
     combine_sessions,
     day_record,
     get_battery_mode_from_settings,
     grid_congestion_active,
+    today_session,
 )
 
 FIXTURES = os.path.dirname(__file__)
@@ -31,42 +31,39 @@ def congestion_session():
     return load('batterysession.congestion.response.json')['data']['smartBatterySession']
 
 
-class TestAugmentSession(unittest.TestCase):
-    def test_total_trading_result_is_the_latest_cumulative_result(self):
-        session = augment_session({
-            "periodBreakdownTradingResult": 0.24638,
-            "sessions": [
-                {"cumulativeResult": 22.07, "date": "2025-04-17"},
-                {"cumulativeResult": 22.32, "date": "2025-04-18"},
-            ],
-        })
-        self.assertEqual(session['totalTradingResult'], 22.32)
-
-    def test_battery_result_is_trade_plus_savings_plus_congestion(self):
-        session = augment_session({
-            "periodBreakdownTradingResult": 3.1,
-            "periodBreakdownEpexCorrection": -0.5,
-            "periodBreakdownFrankSlim": -0.06,
-            "periodSavings": 0.25,
-            "periodBreakdownCongestionCompensation": {"amount": 0.42, "isProvisional": True},
-        })
-        self.assertAlmostEqual(session['periodBatteryResult'], 3.77)
+class TestTodaySession(unittest.TestCase):
+    def test_maps_the_single_session_onto_period_fields(self):
+        session = today_session(congestion_session(), "bat1")
+        self.assertEqual(session['deviceId'], "cm977hwik002od0jg8d5gqec9")
+        self.assertEqual(session['periodBreakdownTradingResult'], 3.1)
+        self.assertEqual(session['periodBreakdownEpexCorrection'], -0.5)
+        self.assertEqual(session['periodBreakdownFrankSlim'], -0.06)
+        self.assertEqual(session['periodResult'], 2.96)
+        self.assertEqual(session['periodSavings'], 0.25)
+        self.assertEqual(session['periodChargedVolume'], 4.2)
+        self.assertEqual(session['periodDischargedVolume'], 3.8)
         self.assertEqual(session['periodCongestionCompensation'], 0.42)
         self.assertTrue(session['periodCongestionCompensationProvisional'])
 
+    def test_battery_result_is_trade_plus_savings_plus_congestion(self):
+        self.assertAlmostEqual(today_session(congestion_session(), "bat1")['periodBatteryResult'], 3.77)
+
     def test_missing_congestion_stays_none(self):
-        session = augment_session({"periodBreakdownTradingResult": 1.0, "periodBreakdownCongestionCompensation": None})
+        session = today_session({"breakdownTradingResult": 1.0, "breakdownCongestionCompensation": None}, "bat1")
         self.assertIsNone(session['periodCongestionCompensation'])
         self.assertIsNone(session['periodCongestionCompensationProvisional'])
         self.assertEqual(session['periodBatteryResult'], 1.0)
+        self.assertEqual(session['deviceId'], "bat1")
 
-    def test_no_trading_result_means_no_battery_result(self):
-        self.assertIsNone(augment_session({})['periodBatteryResult'])
+    def test_no_data_means_no_values(self):
+        session = today_session({}, "bat1")
+        self.assertIsNone(session['periodBatteryResult'])
+        self.assertIsNone(session['periodResult'])
 
     def test_combine_sessions(self):
         combined = combine_sessions([
-            augment_session({"periodBreakdownTradingResult": 1.0, "periodBreakdownCongestionCompensation": {"amount": 0.5, "isProvisional": False}}),
-            augment_session({"periodBreakdownTradingResult": 2.0, "periodBreakdownCongestionCompensation": {"amount": 0.25, "isProvisional": True}}),
+            today_session({"breakdownTradingResult": 1.0, "breakdownCongestionCompensation": {"amount": 0.5, "isProvisional": False}}, "a"),
+            today_session({"breakdownTradingResult": 2.0, "breakdownCongestionCompensation": {"amount": 0.25, "isProvisional": True}}, "b"),
         ])
         self.assertEqual(combined['periodBreakdownTradingResult'], 3.0)
         self.assertEqual(combined['periodCongestionCompensation'], 0.75)
@@ -168,6 +165,7 @@ class FakeClient:
         self.month_provisional = month_provisional
         self.day_calls = []
         self.period_calls = []
+        self.interval_requests = []
         self.auth = {"authToken": "token"}
 
     def login(self, username, password):
@@ -175,11 +173,12 @@ class FakeClient:
 
     def get_smart_battery_sessions(self, device_id, start, end):
         self.period_calls.append((start, end))
-        listed = [
-            {"date": key, "result": day['result'], "status": day['status'], "cumulativeResult": 1.0}
-            for key, day in sorted(self.days.items())
-            if start.isoformat() <= key <= end.isoformat()
-        ]
+        listed = []
+        cumulative = 20.0
+        for key, day in sorted(self.days.items()):
+            cumulative += day['result']
+            if start.isoformat() <= key <= end.isoformat():
+                listed.append({"date": key, "result": day['result'], "status": day['status'], "cumulativeResult": cumulative})
         return {"data": {"smartBatterySessions": {
             "deviceId": device_id,
             "periodBreakdownTradingResult": 1.0,
@@ -187,10 +186,13 @@ class FakeClient:
             "sessions": listed,
         }}}
 
-    def get_smart_battery_session(self, device_id, day):
+    def get_smart_battery_session(self, device_id, day, include_intervals=True):
         key = day.isoformat()
         self.day_calls.append(key)
+        self.interval_requests.append(include_intervals)
         session = dict(congestion_session(), date=key, deviceId=device_id, **self.days.get(key, {}))
+        if not include_intervals:
+            session.pop('intervals')
         return {"data": {"smartBatterySession": session}}
 
     def get_smart_battery_details(self, device_id):
@@ -269,6 +271,40 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(totals.state_of_charge, 50)
         self.assertFalse(totals.grid_congestion_active)
         self.assertEqual(totals.day(1)['batteryResultCongestion'], 0.42)
+
+    async def test_five_minute_refresh_makes_two_calls_and_requests_quarters_once_per_quarter(self):
+        client = FakeClient(self.days())
+        client.get_smart_battery_details = MagicMock(wraps=client.get_smart_battery_details)
+        coordinator = make_coordinator(client)
+        moments = [NOW, NOW + timedelta(minutes=5), NOW + timedelta(minutes=10)]
+        for moment in moments:
+            with patch.object(dt_util, 'utcnow', lambda moment=moment: moment):
+                coordinator.data = await coordinator._async_update_data()
+        self.assertEqual(client.get_smart_battery_details.call_count, 3)
+        self.assertEqual(client.period_calls, [])
+        # 16:20 and 16:25 share a quarter, 16:30 starts a new one.
+        self.assertEqual(client.interval_requests, [True, False, True])
+        self.assertFalse(coordinator.data["bat1"].grid_congestion_active)
+
+    async def test_congestion_flag_is_kept_between_quarter_requests(self):
+        client = FakeClient(self.days())
+        coordinator = make_coordinator(client)
+        with patch.object(dt_util, 'utcnow', lambda: datetime(2026, 11, 10, 16, 10, tzinfo=timezone.utc)):
+            coordinator.data = await coordinator._async_update_data()
+            self.assertTrue(coordinator.data["bat1"].grid_congestion_active)
+            coordinator.data = await coordinator._async_update_data()
+        self.assertEqual(client.interval_requests, [True, False])
+        self.assertTrue(coordinator.data["bat1"].grid_congestion_active)
+
+    async def test_trading_result_total_adds_today_to_the_cumulative_of_yesterday(self):
+        client = FakeClient(self.days())
+        coordinator = make_coordinator(client)
+        coordinator.data = await coordinator._async_update_data()
+        self.assertIsNone(coordinator.battery_snapshot("bat1").session.get('totalTradingResult'))
+        await coordinator.async_refresh_history()
+        # 20 + the results up to and including 2026-11-09 (6.0), plus today's result of 0.5.
+        self.assertAlmostEqual(coordinator.battery_snapshot("bat1").session['totalTradingResult'], 26.5)
+        self.assertEqual(coordinator.history["bat1"].cumulative, ("2026-11-09", 26.0))
 
     async def test_reauthenticates_once_on_expired_token(self):
         client = FakeClient(self.days())

@@ -20,25 +20,6 @@ class TestEntities(unittest.IsolatedAsyncioTestCase):
         client = FakeClient({
             "2026-11-09": {"result": 3.0, "status": "COMPLETE_FINAL"},
         })
-        session = {
-            "periodBreakdownEpexCorrection": -0.5,
-            "periodBreakdownFrankSlim": -0.06,
-            "periodBreakdownTradingResult": 3.1,
-            "periodResult": 2.96,
-            "periodSavings": 0,
-            "periodChargedVolume": 4.2,
-            "periodDischargedVolume": 3.8,
-            "periodBreakdownCongestionCompensation": {"amount": 0.42, "isProvisional": True},
-            "sessions": [{"cumulativeResult": 22.3, "date": "2026-11-10", "result": 2.96}],
-        }
-        original = client.get_smart_battery_sessions
-
-        def sessions(device_id, start, end):
-            if start == end:
-                return {"data": {"smartBatterySessions": dict(session, deviceId=device_id)}}
-            return original(device_id, start, end)
-
-        client.get_smart_battery_sessions = sessions
         self.coordinator = make_coordinator(client)
         self.coordinator.data = await self.coordinator._async_update_data()
         await self.coordinator.async_refresh_history()
@@ -71,8 +52,8 @@ class TestEntities(unittest.IsolatedAsyncioTestCase):
     def test_payload_sensors_follow_the_onbalansmarkt_api(self):
         # Existing rest_command payloads send nettoresultaat as batteryResult and brutoresultaat
         # as batteryResultImbalance, so those carry trade + savings + congestion and the trade result.
-        self.assertAlmostEqual(self.sensor('nettoresultaat').native_value, 3.52)
-        self.assertAlmostEqual(self.sensor('nettoresultaat', None).native_value, 3.52)
+        self.assertAlmostEqual(self.sensor('nettoresultaat').native_value, 3.77)
+        self.assertAlmostEqual(self.sensor('nettoresultaat', None).native_value, 3.77)
         self.assertEqual(self.sensor('brutoresultaat').native_value, 3.1)
         self.assertEqual(self.sensor('brutoresultaat', None).native_value, 3.1)
         self.assertEqual(self.sensor('frank_result').native_value, 2.96)
@@ -83,7 +64,7 @@ class TestEntities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sensor('congestion_compensation').extra_state_attributes, {"provisional": True})
         self.assertEqual(self.sensor('charged').native_value, 4.2)
         self.assertEqual(self.sensor('charged').native_unit_of_measurement, "kWh")
-        self.assertEqual(self.sensor('trading_result').native_value, 22.3)
+        self.assertAlmostEqual(self.sensor('trading_result').native_value, 23.0 + 2.96)
         self.assertEqual(self.sensor('grid_congestion_status').native_value, "ACTIVE")
         self.assertEqual(self.sensor('nettoresultaat').native_unit_of_measurement, "EUR")
 

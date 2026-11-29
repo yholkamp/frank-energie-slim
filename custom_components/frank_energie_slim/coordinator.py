@@ -74,28 +74,26 @@ def _congestion(compensation):
     return compensation['amount'], bool(compensation.get('isProvisional'))
 
 
-def augment_session(session):
-    """Add derived fields to a smartBatterySessions period.
-
-    ``totalTradingResult`` is the latest session's ``cumulativeResult``, keeping
-    the legacy ``*_trading_result`` entities alive.
-
-    ``periodBatteryResult`` is the result as defined by the Mijnbatterij API.
-    """
-    if not isinstance(session, dict):
-        return session
-    trading = session.get('periodBreakdownTradingResult')
-    cumulative = None
-    for entry in session.get('sessions') or []:
-        if isinstance(entry, dict) and entry.get('cumulativeResult') is not None:
-            cumulative = entry['cumulativeResult']
-    if cumulative is not None:
-        session['totalTradingResult'] = cumulative
-    amount, provisional = _congestion(session.get('periodBreakdownCongestionCompensation'))
-    session['periodCongestionCompensation'] = amount
-    session['periodCongestionCompensationProvisional'] = provisional
-    session['periodBatteryResult'] = battery_result(trading, session.get('periodSavings'), amount)
-    return session
+def today_session(session, battery_id):
+    """Today's values from a smartBatterySession, keyed like the fields of a smartBatterySessions period."""
+    trading = session.get('breakdownTradingResult')
+    result = session.get('result')
+    amount, provisional = _congestion(session.get('breakdownCongestionCompensation'))
+    return {
+        'deviceId': session.get('deviceId') or battery_id,
+        'periodBreakdownEpexCorrection': session.get('breakdownEpexCorrection'),
+        'periodBreakdownFrankSlim': session.get('breakdownFrankSlim'),
+        'periodBreakdownTradingResult': trading,
+        'periodResult': result,
+        'periodBatteryResult': battery_result(trading, session.get('savings'), amount),
+        'periodCongestionCompensation': amount,
+        'periodCongestionCompensationProvisional': provisional,
+        'periodSavings': session.get('savings'),
+        'periodBonus': session.get('bonus'),
+        'periodBreakdownDiscountInvoice': session.get('breakdownDiscountInvoice'),
+        'periodChargedVolume': session.get('chargedVolume'),
+        'periodDischargedVolume': session.get('dischargedVolume'),
+    }
 
 
 def combine_sessions(sessions):
@@ -204,6 +202,10 @@ def combine_months(per_battery_months):
     }
 
 
+def quarter_start(moment):
+    return moment.replace(minute=moment.minute - moment.minute % 15, second=0, microsecond=0)
+
+
 def month_key(day):
     return day.strftime('%Y-%m')
 
@@ -236,6 +238,8 @@ class BatteryHistory:
     # The (status, result) of a day as listed in the month overview when the day was fetched.
     listed: dict = field(default_factory=dict)
     fetched_at: dict = field(default_factory=dict)
+    # (date, cumulativeResult) of the most recent listed day before today.
+    cumulative: tuple | None = None
 
     def needs_fetch(self, key, entry, month_provisional, now):
         record = self.days.get(key)
@@ -306,6 +310,7 @@ class FrankSlimCoordinator(DataUpdateCoordinator[dict]):
         self.history = {}
         self._history_lock = asyncio.Lock()
         self._history_date = None
+        self._intervals_quarter = {}
 
     async def _call(self, func, *args):
         try:
@@ -344,19 +349,20 @@ class FrankSlimCoordinator(DataUpdateCoordinator[dict]):
 
     async def _fetch_battery(self, battery_id, today):
         details = (await self._call(self.client.get_smart_battery_details, battery_id) or {}).get('data') or {}
-        response = await self._call(self.client.get_smart_battery_sessions, battery_id, today, today)
-        session = _data(response, 'smartBatterySessions')
-        if not session:
-            _LOGGER.warning("Missing 'smartBatterySessions' in response for battery %s: %s", battery_id, response)
-        session = augment_session(session)
-        session.setdefault('deviceId', battery_id)
-        congestion_active = None
-        try:
-            response = await self._call(self.client.get_smart_battery_session, battery_id, today)
-            intervals = _data(response, 'smartBatterySession').get('intervals')
-            congestion_active = grid_congestion_active(intervals, dt_util.utcnow())
-        except Exception as err:
-            _LOGGER.warning("Could not fetch today's intervals for battery %s: %s", battery_id, err)
+        # The congestion flag only changes per quarter, so the quarters are requested once per quarter.
+        now = dt_util.utcnow()
+        quarter = quarter_start(now)
+        with_intervals = self._intervals_quarter.get(battery_id) != quarter
+        response = await self._call(self.client.get_smart_battery_session, battery_id, today, with_intervals)
+        single = _data(response, 'smartBatterySession')
+        if not single:
+            _LOGGER.warning("Missing 'smartBatterySession' in response for battery %s: %s", battery_id, response)
+        previous = (self.data or {}).get(battery_id)
+        congestion_active = previous.grid_congestion_active if previous else None
+        if with_intervals:
+            congestion_active = grid_congestion_active(single.get('intervals'), now)
+            self._intervals_quarter[battery_id] = quarter
+        session = today_session(single, battery_id)
         return BatteryData(details=details, session=session, grid_congestion_active=congestion_active)
 
     async def async_refresh_history(self, _now=None):
@@ -379,6 +385,7 @@ class FrankSlimCoordinator(DataUpdateCoordinator[dict]):
         if not history.is_settled(previous_start):
             periods.insert(0, (previous_start, month_start - timedelta(days=1)))
         now = dt_util.utcnow()
+        months = []
         for start, end in periods:
             response = await self._call(self.client.get_smart_battery_sessions, battery_id, start, end)
             period = _data(response, 'smartBatterySessions')
@@ -392,7 +399,15 @@ class FrankSlimCoordinator(DataUpdateCoordinator[dict]):
             }
             history.month_dates[key] = set(listed)
             for day_key in sorted(listed):
-                if not history.needs_fetch(day_key, listed[day_key], bool(provisional), now):
+                cumulative = listed[day_key].get('cumulativeResult')
+                if cumulative is not None and (history.cumulative is None or day_key >= history.cumulative[0]):
+                    history.cumulative = (day_key, cumulative)
+            months.append((listed, bool(provisional)))
+        # The month overviews complete today's cumulative total, so publish it before fetching days.
+        self.async_update_listeners()
+        for listed, provisional in months:
+            for day_key in sorted(listed):
+                if not history.needs_fetch(day_key, listed[day_key], provisional, now):
                     continue
                 response = await self._call(
                     self.client.get_smart_battery_session, battery_id, date.fromisoformat(day_key)
@@ -409,8 +424,12 @@ class FrankSlimCoordinator(DataUpdateCoordinator[dict]):
         smart_battery = battery.details.get('smartBattery') or {}
         summary = battery.details.get('smartBatterySummary') or {}
         settings = smart_battery.get('settings') or {}
+        session = battery.session
+        if history.cumulative is not None:
+            # Frank's cumulativeResult is a running all-time total: yesterday's plus today's result.
+            session = dict(session, totalTradingResult=history.cumulative[1] + (session.get('periodResult') or 0))
         return Snapshot(
-            session=battery.session,
+            session=session,
             mode=get_battery_mode_from_settings(settings),
             state_of_charge=summary.get('lastKnownStateOfCharge'),
             last_update=dt_util.parse_datetime(summary.get('lastUpdate') or ''),
