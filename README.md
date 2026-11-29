@@ -42,21 +42,26 @@ Wil je jouw resultaten niet alleen zelf zien maar ook delen en vergelijken met a
           payload: >
             {
                 "timestamp": "{{ states('sensor.frank_slim_total_last_update') }}",
-                "batteryResult": "{{ states('sensor.frank_slim_nettoresultaat_total') }}",
+                "batteryResult": "{{ states('sensor.frank_slim_battery_result_total') }}",
                 "batteryResultTotal": "{{ states('sensor.frank_slim_trading_result_total') }}",
                 "batteryCharge": "{{ states('sensor.frank_slim_average_soc') }}",
                 "mode": "{{ states('sensor.frank_slim_total_last_mode') }}",
                 "batteryResultEpex": "{{ states('sensor.frank_slim_epex_total') }}",
-                "batteryResultImbalance": "{{ states('sensor.frank_slim_brutoresultaat_total') }}",
+                "batteryResultImbalance": "{{ states('sensor.frank_slim_handelsresultaat_total') }}",
                 "batteryResultCustom": "{{ states('sensor.frank_slim_frankslim_total') }}",
-                "chargedToday": null,
-                "dischargedToday": null,
+                "batteryResultAccounting": "{{ states('sensor.frank_slim_nettoresultaat_total') }}",
+                "batteryResultCongestion": "{{ states('sensor.frank_slim_congestion_compensation_total') }}",
+                "batterySavings": "{{ states('sensor.frank_slim_savings_total') }}",
+                "chargedToday": "{{ states('sensor.frank_slim_charged_total') }}",
+                "dischargedToday": "{{ states('sensor.frank_slim_discharged_total') }}",
+                "gridCongestionActive": "{{ states('binary_sensor.frank_slim_grid_congestion_active_total') }}",
                 "chargerResult": null,
                 "solarResult": null
             }
           content_type: "application/json"
 
-* *Let op*: Frank Energie geeft de geladen of ontladen kWh van vandaag niet terug. Heb je deze waarden wel beschikbaar? Dan kun je ze toevoegen aan het script hierboven zodat ze op de site verschijnen.
+* `batteryResult` is het handelsresultaat plus de besparing en de netcongestievergoeding van vandaag. Het nettoresultaat zoals Frank het verrekent (inclusief EPEX-correctie en Frank Slim) gaat mee als `batteryResultAccounting`.
+* Heb je al een oudere versie van dit script in gebruik? Vervang dan de payload: `batteryResult` en `batteryResultImbalance` verwijzen nu naar andere sensoren, zodat Frank Slim niet meer dubbel geteld wordt.
 * **Herstart Home Assistant of herlaad de configuratie.** Zonder deze actie kun je het RESTful command niet selecteren bij de volgende stappen.
 * Maak een nieuwe 'Automation' aan via Instellingen - Automatiseringen en Scenes.
   * Kies als 'Wanneer' het type 'Entiteit', vervolgens 'Status' en kies de "Totaal batterijen laatste update" sensor.
@@ -67,7 +72,7 @@ Wil je jouw resultaten niet alleen zelf zien maar ook delen en vergelijken met a
 
 ## Entiteiten
 
-Daarnaast voegt de koppeling voegt meerdere entiteiten toe, als eerst worden de volgende per gekoppelde batterij toegevoegd: 
+Daarnaast voegt de koppeling meerdere entiteiten toe, als eerst worden de volgende per gekoppelde batterij toegevoegd: 
 
 * sensor.frank_slim_{batteryId}_brutoresultaat
 * sensor.frank_slim_{batteryId}_epex
@@ -77,6 +82,13 @@ Daarnaast voegt de koppeling voegt meerdere entiteiten toe, als eerst worden de 
 * sensor.frank_slim_{batteryId}_soc
 * sensor.frank_slim_{batteryId}_trading_result
 * sensor.frank_slim_{batteryId}_mode
+* sensor.frank_slim_{batteryId}_battery_result - handelsresultaat + besparing + netcongestievergoeding van vandaag.
+* sensor.frank_slim_{batteryId}_congestion_compensation - netcongestievergoeding van vandaag, met attribuut `provisional` zolang het bedrag nog voorlopig is.
+* sensor.frank_slim_{batteryId}_savings, sensor.frank_slim_{batteryId}_bonus, sensor.frank_slim_{batteryId}_discount_invoice
+* sensor.frank_slim_{batteryId}_charged en sensor.frank_slim_{batteryId}_discharged - geladen en ontladen kWh van vandaag volgens Frank.
+* sensor.frank_slim_{batteryId}_grid_congestion_status - de netcongestiestatus zoals Frank die rapporteert.
+* binary_sensor.frank_slim_{batteryId}_grid_congestion_active - aan wanneer het meest recente kwartier onder netcongestie viel.
+* binary_sensor.frank_slim_{batteryId}_congestion_steering_enabled - of netcongestiesturing voor de batterij aan staat.
 
 Daarnaast worden deze sensoren toegevoegd voor een gemiddelde (voor state of charge) of de som van de batterijresultaten:
 
@@ -89,6 +101,19 @@ Daarnaast worden deze sensoren toegevoegd voor een gemiddelde (voor state of cha
 * sensor.frank_slim_total_last_mode
 * sensor.frank_slim_trading_result_total
 * sensor.frank_slim_total_last_update - datum en tijd van de laatste status update zoals getoond in de app.
+* sensor.frank_slim_battery_result_total, sensor.frank_slim_congestion_compensation_total, sensor.frank_slim_savings_total, sensor.frank_slim_bonus_total, sensor.frank_slim_discount_invoice_total, sensor.frank_slim_charged_total, sensor.frank_slim_discharged_total
+* binary_sensor.frank_slim_grid_congestion_active_total - aan wanneer een van de batterijen onder netcongestie valt.
+
+### Resultaten van eerdere dagen
+
+De netcongestievergoeding blijft voorlopig tot ruim na het einde van de maand. Daarom houdt de koppeling de resultaten van de huidige maand bij, en van de vorige maand zolang die nog niet definitief is. Deze gegevens worden elk uur ververst; dagen die definitief zijn worden niet opnieuw opgehaald. Per batterij en voor het totaal-apparaat:
+
+* sensor.frank_slim_{batteryId}_yesterday_battery_result - batterijresultaat van gisteren, met de volledige uitsplitsing als attributen.
+* sensor.frank_slim_{batteryId}_yesterday_congestion_compensation - netcongestievergoeding van gisteren, met attribuut `provisional`.
+* sensor.frank_slim_{batteryId}_congestion_compensation_month - netcongestievergoeding van deze maand, met de vorige maand als attribuut.
+* sensor.frank_slim_{batteryId}_recent_days - het aantal dagen dat nog niet definitief is. Het attribuut `days` bevat per dag de uitsplitsing.
+
+De velden per dag hebben dezelfde namen als de dagresultaten-API van Onbalansmarkt.com (`batteryResult`, `batteryTradeResult`, `batteryResultCongestion`, `batterySavings`, `chargedToday`, `finalized`, ...). `finalized` is pas `true` als Frank de dag definitief heeft gemaakt en de netcongestievergoeding niet meer voorlopig is.
 
 ## Testing
 

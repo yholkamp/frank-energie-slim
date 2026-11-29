@@ -1,257 +1,117 @@
 import unittest
-from unittest.mock import patch, MagicMock, call
-from custom_components.frank_energie_slim.sensor import FrankEnergieBatterySessionResultSensor, get_battery_mode_from_settings, augment_session
-from custom_components.frank_energie_slim.api import FrankEnergie
-from custom_components.frank_energie_slim.entities import (
-    FrankEnergieBatterySessionResultSensor,
-    FrankEnergieBatteryModeSensor,
-    FrankEnergieBatteryStateOfChargeSensor,
-    FrankEnergieTotalResultSensor,
-    FrankEnergieTotalAvgSocSensor,
-    FrankEnergieTotalLastModeSensor,
-)
-from custom_components.frank_energie_slim.api import FrankEnergie
+from datetime import datetime, timezone
+from unittest.mock import patch
 
-class TestFrankEnergieBatterySessionResultSensor(unittest.TestCase):
-    @patch('custom_components.frank_energie_slim.api.requests.post')
-    def test_battery_session_result_sensors(self, mock_post):
-        # Load mock session data as would be returned by the API
-        session = augment_session({
-            "deviceId": "id123",
-            "periodStartDate": "2025-04-18",
-            "periodEndDate": "2025-04-18",
-            "periodBreakdownEpexCorrection": -0.10908,
-            "periodBreakdownFrankSlim": 0.05807999999999999,
-            "periodBreakdownTradingResult": 0.24638372,
-            "periodResult": 0.19538371999999998,
-            "sessions": [
-                {"cumulativeResult": 22.07177538677404, "date": "2025-04-17", "result": 0.18},
-                {"cumulativeResult": 22.31815910677404, "date": "2025-04-18", "result": 0.24638372},
-            ],
+from homeassistant.util import dt as dt_util
+
+from custom_components.frank_energie_slim.binary_sensor import BINARY_SENSORS, FrankSlimBinarySensor
+from custom_components.frank_energie_slim.sensor import SENSORS, FrankSlimSensor
+from tests.test_coordinator import NOW, FakeClient, make_coordinator
+
+
+def by_suffix(descriptions, suffix):
+    return next(d for d in descriptions if d.suffix == suffix)
+
+
+@patch.object(dt_util, 'utcnow', lambda: NOW)
+@patch.object(dt_util, 'now', lambda *args: NOW)
+class TestEntities(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        client = FakeClient({
+            "2026-11-09": {"result": 3.0, "status": "COMPLETE_FINAL"},
         })
-        # Brutoresultaat is derived: tradingResult + frankSlim
-        expected_gross = 0.24638372 + 0.05807999999999999
-        # totalTradingResult is derived from the latest session's running
-        # cumulativeResult so the legacy `trading_result` entity ids keep working.
-        self.assertEqual(session['totalTradingResult'], 22.31815910677404)
-        # Test each result sensor
-        sensors = [
-            (FrankEnergieBatterySessionResultSensor(None, session, 'periodBreakdownEpexCorrection', 'epex'), -0.10908, 'epex_correction_today'),
-            (FrankEnergieBatterySessionResultSensor(None, session, 'periodBreakdownFrankSlim', 'frankslim'), 0.05807999999999999, 'frank_slim_today'),
-            (FrankEnergieBatterySessionResultSensor(None, session, 'periodBreakdownTradingResult', 'handelsresultaat'), 0.24638372, 'trading_result_today'),
-            (FrankEnergieBatterySessionResultSensor(None, session, 'periodGrossResult', 'brutoresultaat'), expected_gross, 'gross_result_today'),
-            (FrankEnergieBatterySessionResultSensor(None, session, 'periodResult', 'nettoresultaat'), 0.19538371999999998, 'total_result_today'),
-            (FrankEnergieBatterySessionResultSensor(None, session, 'totalTradingResult', 'trading_result'), 22.31815910677404, 'trading_result_total'),
-        ]
-        for sensor, expected_state, expected_translation_key in sensors:
-            self.assertEqual(sensor.state, expected_state)
-            self.assertEqual(sensor._attr_translation_key, expected_translation_key)
-
-class TestFrankEnergieEntities(unittest.TestCase):
-    def setUp(self):
-        self.session = augment_session({
-            "deviceId": "id123",
-            "periodStartDate": "2025-04-18",
-            "periodEndDate": "2025-04-18",
-            "periodBreakdownEpexCorrection": -0.10908,
-            "periodBreakdownFrankSlim": 0.05808,
-            "periodBreakdownTradingResult": 0.24638,
-            "periodResult": 0.19538,
-        })
-        self.details = {
-            "smartBattery": {"brand": "SolarEdge", "provider": "SOLAREDGE", "settings": {"batteryMode": "auto"}},
-            "smartBatterySummary": {"lastKnownStateOfCharge": 77}
+        session = {
+            "periodBreakdownEpexCorrection": -0.5,
+            "periodBreakdownFrankSlim": -0.06,
+            "periodBreakdownTradingResult": 3.1,
+            "periodResult": 2.96,
+            "periodSavings": 0,
+            "periodChargedVolume": 4.2,
+            "periodDischargedVolume": 3.8,
+            "periodBreakdownCongestionCompensation": {"amount": 0.42, "isProvisional": True},
+            "sessions": [{"cumulativeResult": 22.3, "date": "2026-11-10", "result": 2.96}],
         }
+        original = client.get_smart_battery_sessions
 
-    def test_battery_mode_sensor(self):
-        sensor = FrankEnergieBatteryModeSensor(None, "id123", "auto", self.details)
-        self.assertEqual(sensor.state, "auto")
-        self.assertIn("SolarEdge", sensor.device_info["name"])
-        self.assertEqual(sensor._attr_translation_key, "battery_mode")
+        def sessions(device_id, start, end):
+            if start == end:
+                return {"data": {"smartBatterySessions": dict(session, deviceId=device_id)}}
+            return original(device_id, start, end)
 
-    def test_battery_soc_sensor(self):
-        sensor = FrankEnergieBatteryStateOfChargeSensor(None, "id123", 77, self.details)
-        self.assertEqual(sensor.state, 77)
-        self.assertIn("SolarEdge", sensor.device_info["name"])
-        self.assertEqual(sensor._attr_translation_key, "state_of_charge")
-        self.assertEqual(sensor._attr_unit_of_measurement, "%")
+        client.get_smart_battery_sessions = sessions
+        self.coordinator = make_coordinator(client)
+        self.coordinator.data = await self.coordinator._async_update_data()
+        await self.coordinator.async_refresh_history()
 
-    def test_battery_session_result_sensor(self):
-        sensor = FrankEnergieBatterySessionResultSensor(None, self.session, 'periodBreakdownEpexCorrection', 'epex', self.details)
-        self.assertEqual(sensor.state, -0.10908)
-        self.assertIn("SolarEdge", sensor.device_info["name"])
-        self.assertEqual(sensor._attr_translation_key, "epex_correction_today")
-        self.assertEqual(sensor._attr_unit_of_measurement, "EUR")
+    def sensor(self, suffix, battery_id="bat1"):
+        return FrankSlimSensor(self.coordinator, by_suffix(SENSORS, suffix), "sensor", battery_id)
 
-    def test_total_result_sensor(self):
-        sensor = FrankEnergieTotalResultSensor(None, 'periodBreakdownEpexCorrection')
-        self.assertEqual(sensor._attr_translation_key, "epex_correction_today")
-        self.assertEqual(sensor._attr_unit_of_measurement, "EUR")
-        self.assertEqual(sensor.device_info["name"], "Totaal batterijen")
-        self.assertIsNone(sensor.state)
-
-    def test_total_avg_soc_sensor(self):
-        sensor = FrankEnergieTotalAvgSocSensor(None)
-        sensor._state = 55.5
-        self.assertEqual(sensor.state, 55.5)
-        self.assertEqual(sensor._attr_translation_key, "average_soc")
-        self.assertEqual(sensor.device_info["name"], "Totaal batterijen")
-        self.assertEqual(sensor._attr_unit_of_measurement, "%")
-
-    def test_total_last_mode_sensor(self):
-        sensor = FrankEnergieTotalLastModeSensor(None)
-        sensor._state = "auto"
-        self.assertEqual(sensor.state, "auto")
-        self.assertEqual(sensor._attr_translation_key, "battery_mode")
-        self.assertEqual(sensor.device_info["name"], "Totaal batterijen")
-
-class TestBatteryModeHelper(unittest.TestCase):
-    def test_imbalance_aggressive(self):
-        settings = {
-            'batteryMode': 'IMBALANCE_TRADING',
-            'imbalanceTradingStrategy': 'AGGRESSIVE',
-            'selfConsumptionTradingThresholdPrice': None
+    def test_legacy_ids_are_kept(self):
+        expected = {
+            ('epex', 'bat1'): ("battery_bat1_epex", "sensor.frank_slim_bat1_epex"),
+            ('nettoresultaat', 'bat1'): ("battery_bat1_nettoresultaat", "sensor.frank_slim_bat1_nettoresultaat"),
+            ('trading_result', 'bat1'): ("battery_bat1_trading_result", "sensor.frank_slim_bat1_trading_result"),
+            ('mode', 'bat1'): ("frank_energie_battery_bat1_mode", "sensor.frank_slim_bat1_mode"),
+            ('soc', 'bat1'): ("frank_energie_battery_bat1_soc", "sensor.frank_slim_bat1_soc"),
+            ('brutoresultaat', None): ("frank_energie_brutoresultaat_total", "sensor.frank_slim_brutoresultaat_total"),
+            ('mode', None): ("frank_energie_total_last_mode", "sensor.frank_slim_total_last_mode"),
+            ('soc', None): ("frank_energie_average_soc", "sensor.frank_slim_average_soc"),
+            ('last_update', None): ("frank_energie_total_last_update", "sensor.frank_slim_total_last_update"),
         }
-        self.assertEqual(get_battery_mode_from_settings(settings), 'imbalance_aggressive')
+        for (suffix, battery_id), (unique_id, entity_id) in expected.items():
+            sensor = self.sensor(suffix, battery_id)
+            self.assertEqual(sensor.unique_id, unique_id)
+            self.assertEqual(sensor.entity_id, entity_id)
 
-    def test_imbalance_non_aggressive(self):
-        settings = {
-            'batteryMode': 'IMBALANCE_TRADING',
-            'imbalanceTradingStrategy': 'CONSERVATIVE',
-            'selfConsumptionTradingThresholdPrice': None
-        }
-        self.assertEqual(get_battery_mode_from_settings(settings), 'imbalance')
+    def test_translation_keys(self):
+        self.assertEqual(self.sensor('epex').translation_key, 'epex_correction_today')
+        self.assertEqual(self.sensor('soc').translation_key, 'state_of_charge')
+        self.assertEqual(self.sensor('soc', None).translation_key, 'average_soc')
 
-    def test_self_consumption_plus(self):
-        settings = {
-            'batteryMode': 'SOMETHING_ELSE',
-            'imbalanceTradingStrategy': 'AGGRESSIVE',
-            'selfConsumptionTradingThresholdPrice': 0.05
-        }
-        self.assertEqual(get_battery_mode_from_settings(settings), 'self_consumption_plus')
+    def test_today_values(self):
+        self.assertAlmostEqual(self.sensor('battery_result').native_value, 3.52)
+        self.assertEqual(self.sensor('congestion_compensation').native_value, 0.42)
+        self.assertEqual(self.sensor('congestion_compensation').extra_state_attributes, {"provisional": True})
+        self.assertEqual(self.sensor('charged').native_value, 4.2)
+        self.assertEqual(self.sensor('charged').native_unit_of_measurement, "kWh")
+        self.assertEqual(self.sensor('trading_result').native_value, 22.3)
+        self.assertEqual(self.sensor('grid_congestion_status').native_value, "ACTIVE")
+        self.assertEqual(self.sensor('nettoresultaat').native_unit_of_measurement, "EUR")
 
-    def test_self_consumption_zero_threshold(self):
-        # A threshold of 0 is still a configured value (not None) → enabled
-        settings = {
-            'batteryMode': 'SOMETHING_ELSE',
-            'imbalanceTradingStrategy': 'AGGRESSIVE',
-            'selfConsumptionTradingThresholdPrice': 0
-        }
-        self.assertEqual(get_battery_mode_from_settings(settings), 'self_consumption_plus')
+    def test_totals(self):
+        self.assertAlmostEqual(self.sensor('battery_result', None).native_value, 3.52)
+        self.assertEqual(self.sensor('soc', None).native_value, 50)
+        self.assertEqual(self.sensor('last_update', None).native_value, datetime(2026, 11, 10, 16, 15, tzinfo=timezone.utc))
+        self.assertEqual(self.sensor('last_update', None).device_info["name"], "Totaal batterijen")
 
-    def test_fallback(self):
-        settings = {
-            'batteryMode': 'SOMETHING_ELSE',
-            'imbalanceTradingStrategy': 'AGGRESSIVE',
-            'selfConsumptionTradingThresholdPrice': None
-        }
-        self.assertEqual(get_battery_mode_from_settings(settings), 'something_else')
+    def test_history_values(self):
+        yesterday = self.sensor('yesterday_battery_result')
+        self.assertAlmostEqual(yesterday.native_value, 3.1 + 0.25 + 0.42)
+        self.assertEqual(yesterday.extra_state_attributes['date'], "2026-11-09")
+        self.assertEqual(self.sensor('yesterday_congestion_compensation').native_value, 0.42)
+        month = self.sensor('congestion_compensation_month')
+        self.assertEqual(month.native_value, 0.42)
+        self.assertTrue(month.extra_state_attributes['provisional'])
+        recent = self.sensor('recent_days')
+        self.assertEqual(recent.native_value, 1)
+        self.assertEqual([d['date'] for d in recent.extra_state_attributes['days']], ["2026-11-09"])
+        self.assertIn("days", recent._unrecorded_attributes)
 
-class TestReAuthentication(unittest.TestCase):
-    @patch('custom_components.frank_energie_slim.api.requests.post')
-    async def test_authentication_required_exception_handling(self, mock_post):
-        """Test that when an Authentication required exception is raised, the system re-authenticates."""
-        # Create mock HomeAssistant
-        hass = MagicMock()
+    def test_binary_sensors(self):
+        active = FrankSlimBinarySensor(self.coordinator, by_suffix(BINARY_SENSORS, 'grid_congestion_active'), "binary_sensor", "bat1")
+        self.assertEqual(active.entity_id, "binary_sensor.frank_slim_bat1_grid_congestion_active")
+        self.assertFalse(active.is_on)
+        total = FrankSlimBinarySensor(self.coordinator, by_suffix(BINARY_SENSORS, 'grid_congestion_active'), "binary_sensor")
+        self.assertEqual(total.entity_id, "binary_sensor.frank_slim_grid_congestion_active_total")
+        steering = FrankSlimBinarySensor(self.coordinator, by_suffix(BINARY_SENSORS, 'congestion_steering_enabled'), "binary_sensor", "bat1")
+        self.assertTrue(steering.is_on)
+        self.assertIn("Sessy", steering.device_info["name"])
 
-        # Create mock client
-        client = FrankEnergie()
+    def test_entities_without_data(self):
+        self.coordinator.data = None
+        self.assertFalse(self.sensor('epex').available)
+        self.assertIsNone(self.sensor('epex').native_value)
 
-        # Setup hass.data with our test client and credentials
-        test_username = "test_user"
-        test_password = "test_password"
-        entry_id = "test_entry_id"
-        hass.data = {
-            "frank_energie_slim": {
-                entry_id: {
-                    "client": client,
-                    "battery_ids": ["battery1"],
-                    "username": test_username,
-                    "password": test_password,
-                    "battery_details": [{"smartBattery": {}, "smartBatterySummary": {}}]
-                }
-            }
-        }
-
-        # Setup mock responses
-        # First call raises Authentication required exception
-        def side_effect(*args, **kwargs):
-            if mock_post.call_count == 1:
-                response = MagicMock()
-                response.json.return_value = {
-                    "errors": [{"message": "user-error:auth-not-authorised"}]
-                }
-                return response
-            else:
-                response = MagicMock()
-                response.json.return_value = {
-                    "data": {
-                        "login": {
-                            "authToken": "new_auth_token",
-                            "refreshToken": "new_refresh_token"
-                        }
-                    }
-                }
-                return response
-
-        mock_post.side_effect = side_effect
-
-        # Mock async_add_executor_job to simulate the API calls
-        async def async_add_executor_job(func, *args, **kwargs):
-            if func == client.get_smart_battery_sessions:
-                if client.auth and 'authToken' in client.auth:
-                    return {
-                        "data": {
-                            "smartBatterySessions": {
-                                "deviceId": args[0],
-                                "periodStartDate": "2025-04-01",
-                                "periodEndDate": "2025-04-10",
-                                "periodResult": 17.0,
-                                "periodBreakdownEpexCorrection": 10.0,
-                                "periodBreakdownFrankSlim": 5.0,
-                                "periodBreakdownTradingResult": 2.0,
-                                "sessions": []
-                            }
-                        }
-                    }
-                else:
-                    raise Exception("Authentication required")
-            elif func == client.login:
-                client.auth = {"authToken": "new_auth_token", "refreshToken": "new_refresh_token"}
-                return client.auth
-            elif func == client.get_smart_battery_details:
-                return {
-                    "data": {
-                        "smartBattery": {
-                            "settings": {}
-                        },
-                        "smartBatterySummary": {}
-                    }
-                }
-            return None
-
-        hass.async_add_executor_job.side_effect = async_add_executor_job
-
-        # Import the function here to avoid circular imports
-        from custom_components.frank_energie_slim.sensor import async_setup_entry
-
-        # Call async_setup_entry to initialize the integration
-        async_add_entities = MagicMock()
-        entry = MagicMock()
-        entry.data = {"username": test_username, "password": test_password}
-
-        # This should trigger the re-authentication logic
-        await async_setup_entry(hass, entry, async_add_entities)
-
-        # Verify that login was called with the correct credentials
-        login_calls = [call for call in hass.async_add_executor_job.call_args_list 
-                      if call[0][0] == client.login]
-        self.assertTrue(any(call[0][1:] == (test_username, test_password) for call in login_calls))
-
-        # Verify that after re-authentication, the operation was retried
-        session_calls = [call for call in hass.async_add_executor_job.call_args_list 
-                        if call[0][0] == client.get_smart_battery_sessions]
-        self.assertGreaterEqual(len(session_calls), 1)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,48 @@
+{
+  "data": {
+    "smartBatterySession": {
+      "date": "2026-11-10",
+      "deviceId": "cm977hwik002od0jg8d5gqec9",
+      "fairUsePolicyVerified": false,
+      "status": "COMPLETE_FINAL",
+      "intervalPriceType": "IMBALANCE",
+      "sessionStart": "2026-11-09T23:00:00.000Z",
+      "sessionEnd": "2026-11-10T23:00:00.000Z",
+      "bonus": 0,
+      "breakdownCongestionCompensation": {
+        "amount": 0.42,
+        "isProvisional": true
+      },
+      "breakdownDiscountInvoice": 0,
+      "breakdownEpexCorrection": -0.5,
+      "breakdownFrankSlim": -0.06,
+      "breakdownTradingResult": 3.1,
+      "chargedVolume": 4.2,
+      "dischargedVolume": 3.8,
+      "result": 2.96,
+      "savings": 0.25,
+      "intervals": [
+        {
+          "endCharge": 60,
+          "intervalEnd": "2026-11-10T16:15:00.000Z",
+          "intervalStart": "2026-11-10T16:00:00.000Z",
+          "isCongestion": true,
+          "price": 0.31,
+          "startCharge": 60,
+          "status": "IDLE_PRICE",
+          "volume": 0
+        },
+        {
+          "endCharge": 55,
+          "intervalEnd": "2026-11-10T16:30:00.000Z",
+          "intervalStart": "2026-11-10T16:15:00.000Z",
+          "isCongestion": false,
+          "price": 0.33,
+          "startCharge": 60,
+          "status": "DISCHARGE_IMBALANCE",
+          "volume": -0.5
+        }
+      ]
+    }
+  }
+}

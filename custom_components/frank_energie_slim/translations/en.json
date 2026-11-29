@@ -38,6 +38,50 @@
       },
       "last_update": {
         "name": "Last update"
+      },
+      "battery_result_today": {
+        "name": "Battery result today"
+      },
+      "congestion_compensation_today": {
+        "name": "Congestion compensation today"
+      },
+      "savings_today": {
+        "name": "Savings today"
+      },
+      "bonus_today": {
+        "name": "Bonus today"
+      },
+      "discount_invoice_today": {
+        "name": "Invoice discount today"
+      },
+      "charged_today": {
+        "name": "Charged today"
+      },
+      "discharged_today": {
+        "name": "Discharged today"
+      },
+      "grid_congestion_status": {
+        "name": "Grid congestion status"
+      },
+      "yesterday_battery_result": {
+        "name": "Battery result yesterday"
+      },
+      "yesterday_congestion_compensation": {
+        "name": "Congestion compensation yesterday"
+      },
+      "congestion_compensation_month": {
+        "name": "Congestion compensation this month"
+      },
+      "recent_days": {
+        "name": "Unsettled days"
+      }
+    },
+    "binary_sensor": {
+      "grid_congestion_active": {
+        "name": "Grid congestion active"
+      },
+      "congestion_steering_enabled": {
+        "name": "Congestion steering enabled"
       }
     }
   }
