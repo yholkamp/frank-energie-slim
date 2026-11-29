@@ -22,7 +22,6 @@ SESSION_SUM_KEYS = [
     'periodBreakdownEpexCorrection',
     'periodBreakdownFrankSlim',
     'periodBreakdownTradingResult',
-    'periodGrossResult',
     'periodResult',
     'totalTradingResult',
     'periodBatteryResult',
@@ -78,9 +77,6 @@ def _congestion(compensation):
 def augment_session(session):
     """Add derived fields to a smartBatterySessions period.
 
-    ``periodGrossResult`` (Brutoresultaat) mirrors the value the old schema
-    exposed as ``periodTradingResult``: trading result plus Frank Slim.
-
     ``totalTradingResult`` is the latest session's ``cumulativeResult``, keeping
     the legacy ``*_trading_result`` entities alive.
 
@@ -89,9 +85,6 @@ def augment_session(session):
     if not isinstance(session, dict):
         return session
     trading = session.get('periodBreakdownTradingResult')
-    frank_slim = session.get('periodBreakdownFrankSlim')
-    if trading is not None or frank_slim is not None:
-        session['periodGrossResult'] = (trading or 0) + (frank_slim or 0)
     cumulative = None
     for entry in session.get('sessions') or []:
         if isinstance(entry, dict) and entry.get('cumulativeResult') is not None:

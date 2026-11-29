@@ -42,14 +42,14 @@ Wil je jouw resultaten niet alleen zelf zien maar ook delen en vergelijken met a
           payload: >
             {
                 "timestamp": "{{ states('sensor.frank_slim_total_last_update') }}",
-                "batteryResult": "{{ states('sensor.frank_slim_battery_result_total') }}",
+                "batteryResult": "{{ states('sensor.frank_slim_nettoresultaat_total') }}",
                 "batteryResultTotal": "{{ states('sensor.frank_slim_trading_result_total') }}",
                 "batteryCharge": "{{ states('sensor.frank_slim_average_soc') }}",
                 "mode": "{{ states('sensor.frank_slim_total_last_mode') }}",
                 "batteryResultEpex": "{{ states('sensor.frank_slim_epex_total') }}",
-                "batteryResultImbalance": "{{ states('sensor.frank_slim_handelsresultaat_total') }}",
+                "batteryResultImbalance": "{{ states('sensor.frank_slim_brutoresultaat_total') }}",
                 "batteryResultCustom": "{{ states('sensor.frank_slim_frankslim_total') }}",
-                "batteryResultAccounting": "{{ states('sensor.frank_slim_nettoresultaat_total') }}",
+                "batteryResultAccounting": "{{ states('sensor.frank_slim_frank_result_total') }}",
                 "batteryResultCongestion": "{{ states('sensor.frank_slim_congestion_compensation_total') }}",
                 "batterySavings": "{{ states('sensor.frank_slim_savings_total') }}",
                 "chargedToday": "{{ states('sensor.frank_slim_charged_total') }}",
@@ -60,8 +60,8 @@ Wil je jouw resultaten niet alleen zelf zien maar ook delen en vergelijken met a
             }
           content_type: "application/json"
 
-* `batteryResult` is het handelsresultaat plus de besparing en de netcongestievergoeding van vandaag. Het nettoresultaat zoals Frank het verrekent (inclusief EPEX-correctie en Frank Slim) gaat mee als `batteryResultAccounting`.
-* Heb je al een oudere versie van dit script in gebruik? Vervang dan de payload: `batteryResult` en `batteryResultImbalance` verwijzen nu naar andere sensoren, zodat Frank Slim niet meer dubbel geteld wordt.
+* `batteryResult` is het handelsresultaat plus de besparing en de netcongestievergoeding van vandaag. Het resultaat zoals Frank het verrekent (inclusief EPEX-correctie en Frank Slim) gaat mee als `batteryResultAccounting`.
+* Heb je al een oudere versie van dit script in gebruik? Die blijft werken: de sensoren in het script leveren nu de waarden die Onbalansmarkt.com verwacht. Wil je ook de netcongestievergoeding, besparing en geladen/ontladen kWh delen? Voeg dan de regels vanaf `batteryResultAccounting` toe aan je script.
 * **Herstart Home Assistant of herlaad de configuratie.** Zonder deze actie kun je het RESTful command niet selecteren bij de volgende stappen.
 * Maak een nieuwe 'Automation' aan via Instellingen - Automatiseringen en Scenes.
   * Kies als 'Wanneer' het type 'Entiteit', vervolgens 'Status' en kies de "Totaal batterijen laatste update" sensor.
@@ -74,15 +74,15 @@ Wil je jouw resultaten niet alleen zelf zien maar ook delen en vergelijken met a
 
 Daarnaast voegt de koppeling meerdere entiteiten toe, als eerst worden de volgende per gekoppelde batterij toegevoegd: 
 
-* sensor.frank_slim_{batteryId}_brutoresultaat
+* sensor.frank_slim_{batteryId}_brutoresultaat - handelsresultaat van vandaag, zonder EPEX-correctie en Frank Slim.
 * sensor.frank_slim_{batteryId}_epex
 * sensor.frank_slim_{batteryId}_frankslim
 * sensor.frank_slim_{batteryId}_handelsresultaat
-* sensor.frank_slim_{batteryId}_nettoresultaat
+* sensor.frank_slim_{batteryId}_nettoresultaat - batterijresultaat van vandaag: handelsresultaat + besparing + netcongestievergoeding.
 * sensor.frank_slim_{batteryId}_soc
 * sensor.frank_slim_{batteryId}_trading_result
 * sensor.frank_slim_{batteryId}_mode
-* sensor.frank_slim_{batteryId}_battery_result - handelsresultaat + besparing + netcongestievergoeding van vandaag.
+* sensor.frank_slim_{batteryId}_frank_result - resultaat van vandaag zoals Frank het verrekent, inclusief EPEX-correctie en Frank Slim.
 * sensor.frank_slim_{batteryId}_congestion_compensation - netcongestievergoeding van vandaag, met attribuut `provisional` zolang het bedrag nog voorlopig is.
 * sensor.frank_slim_{batteryId}_savings, sensor.frank_slim_{batteryId}_bonus, sensor.frank_slim_{batteryId}_discount_invoice
 * sensor.frank_slim_{batteryId}_charged en sensor.frank_slim_{batteryId}_discharged - geladen en ontladen kWh van vandaag volgens Frank.
@@ -101,7 +101,7 @@ Daarnaast worden deze sensoren toegevoegd voor een gemiddelde (voor state of cha
 * sensor.frank_slim_total_last_mode
 * sensor.frank_slim_trading_result_total
 * sensor.frank_slim_total_last_update - datum en tijd van de laatste status update zoals getoond in de app.
-* sensor.frank_slim_battery_result_total, sensor.frank_slim_congestion_compensation_total, sensor.frank_slim_savings_total, sensor.frank_slim_bonus_total, sensor.frank_slim_discount_invoice_total, sensor.frank_slim_charged_total, sensor.frank_slim_discharged_total
+* sensor.frank_slim_frank_result_total, sensor.frank_slim_congestion_compensation_total, sensor.frank_slim_savings_total, sensor.frank_slim_bonus_total, sensor.frank_slim_discount_invoice_total, sensor.frank_slim_charged_total, sensor.frank_slim_discharged_total
 * binary_sensor.frank_slim_grid_congestion_active_total - aan wanneer een van de batterijen onder netcongestie valt.
 
 ### Resultaten van eerdere dagen

@@ -71,17 +71,17 @@ def _recent_days_value(snapshot):
     return sum(1 for day in days if not day.get('finalized')) if days else None
 
 
-# Entity-id suffixes of the first six are kept identical to previous versions so
-# existing entities/dashboards keep working, even though the Frank Energie fields
-# were renamed/restructured.
+# The entity ids of the first six are kept from previous versions. `nettoresultaat` and
+# `brutoresultaat` carry the battery result and trade result as defined by the Onbalansmarkt API,
+# so existing `rest_command` payloads keep sending the right values.
 SENSORS = [
     _money('epex', 'epex_correction_today', 'periodBreakdownEpexCorrection'),
     _money('frankslim', 'frank_slim_today', 'periodBreakdownFrankSlim'),
     _money('handelsresultaat', 'trading_result_today', 'periodBreakdownTradingResult'),
-    _money('brutoresultaat', 'gross_result_today', 'periodGrossResult'),
-    _money('nettoresultaat', 'total_result_today', 'periodResult'),
+    _money('brutoresultaat', 'gross_result_today', 'periodBreakdownTradingResult'),
+    _money('nettoresultaat', 'battery_result_today', 'periodBatteryResult'),
     _money('trading_result', 'trading_result_total', 'totalTradingResult'),
-    _money('battery_result', 'battery_result_today', 'periodBatteryResult'),
+    _money('frank_result', 'total_result_today', 'periodResult'),
     _money(
         'congestion_compensation', 'congestion_compensation_today', 'periodCongestionCompensation',
         attrs_fn=lambda snapshot: {"provisional": snapshot.session.get('periodCongestionCompensationProvisional')},

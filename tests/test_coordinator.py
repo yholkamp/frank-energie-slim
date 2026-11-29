@@ -32,16 +32,14 @@ def congestion_session():
 
 
 class TestAugmentSession(unittest.TestCase):
-    def test_legacy_derived_fields(self):
+    def test_total_trading_result_is_the_latest_cumulative_result(self):
         session = augment_session({
-            "periodBreakdownFrankSlim": 0.05808,
             "periodBreakdownTradingResult": 0.24638,
             "sessions": [
                 {"cumulativeResult": 22.07, "date": "2025-04-17"},
                 {"cumulativeResult": 22.32, "date": "2025-04-18"},
             ],
         })
-        self.assertAlmostEqual(session['periodGrossResult'], 0.24638 + 0.05808)
         self.assertEqual(session['totalTradingResult'], 22.32)
 
     def test_battery_result_is_trade_plus_savings_plus_congestion(self):

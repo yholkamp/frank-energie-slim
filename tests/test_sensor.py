@@ -68,8 +68,17 @@ class TestEntities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sensor('soc').translation_key, 'state_of_charge')
         self.assertEqual(self.sensor('soc', None).translation_key, 'average_soc')
 
+    def test_payload_sensors_follow_the_onbalansmarkt_api(self):
+        # Existing rest_command payloads send nettoresultaat as batteryResult and brutoresultaat
+        # as batteryResultImbalance, so those carry trade + savings + congestion and the trade result.
+        self.assertAlmostEqual(self.sensor('nettoresultaat').native_value, 3.52)
+        self.assertAlmostEqual(self.sensor('nettoresultaat', None).native_value, 3.52)
+        self.assertEqual(self.sensor('brutoresultaat').native_value, 3.1)
+        self.assertEqual(self.sensor('brutoresultaat', None).native_value, 3.1)
+        self.assertEqual(self.sensor('frank_result').native_value, 2.96)
+        self.assertEqual(self.sensor('frank_result', None).unique_id, "frank_energie_frank_result_total")
+
     def test_today_values(self):
-        self.assertAlmostEqual(self.sensor('battery_result').native_value, 3.52)
         self.assertEqual(self.sensor('congestion_compensation').native_value, 0.42)
         self.assertEqual(self.sensor('congestion_compensation').extra_state_attributes, {"provisional": True})
         self.assertEqual(self.sensor('charged').native_value, 4.2)
@@ -79,7 +88,6 @@ class TestEntities(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sensor('nettoresultaat').native_unit_of_measurement, "EUR")
 
     def test_totals(self):
-        self.assertAlmostEqual(self.sensor('battery_result', None).native_value, 3.52)
         self.assertEqual(self.sensor('soc', None).native_value, 50)
         self.assertEqual(self.sensor('last_update', None).native_value, datetime(2026, 11, 10, 16, 15, tzinfo=timezone.utc))
         self.assertEqual(self.sensor('last_update', None).device_info["name"], "Totaal batterijen")
