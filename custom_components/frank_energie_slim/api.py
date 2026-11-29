@@ -104,9 +104,11 @@ class FrankEnergie:
                             batteryMode
                             imbalanceTradingStrategy
                             selfConsumptionTradingThresholdPrice
+                            congestionSteeringEnabled
                         }
                     }
                     smartBatterySummary(deviceId: $deviceId) {
+                        gridCongestionStatus
                         lastKnownStateOfCharge
                         lastKnownStatus
                         lastUpdate
@@ -135,13 +137,23 @@ class FrankEnergie:
                         periodStartDate
                         periodEndDate
                         periodResult
+                        periodBonus
+                        periodBreakdownCongestionCompensation {
+                            amount
+                            isProvisional
+                        }
+                        periodBreakdownDiscountInvoice
                         periodBreakdownEpexCorrection
                         periodBreakdownFrankSlim
                         periodBreakdownTradingResult
+                        periodChargedVolume
+                        periodDischargedVolume
+                        periodSavings
                         sessions {
                             cumulativeResult
                             date
                             result
+                            status
                         }
                     }
                 }
@@ -151,6 +163,50 @@ class FrankEnergie:
                 "deviceId": device_id,
                 "startDate": start_date.strftime('%Y-%m-%d'),
                 "endDate": end_date.strftime('%Y-%m-%d')
+            }
+        }
+
+        return self.query(query)
+
+    def get_smart_battery_session(self, device_id, date, include_intervals=True):
+        if not self.auth:
+            raise Exception("Authentication required")
+
+        intervals = """
+                        intervals {
+                            intervalStart
+                            intervalEnd
+                            isCongestion
+                            status
+                        }""" if include_intervals else ""
+        query = {
+            "query": """
+                query SmartBatterySession($date: String!, $deviceId: String!) {
+                    smartBatterySession(date: $date, deviceId: $deviceId) {
+                        date
+                        deviceId
+                        status
+                        intervalPriceType
+                        result
+                        bonus
+                        savings
+                        breakdownCongestionCompensation {
+                            amount
+                            isProvisional
+                        }
+                        breakdownDiscountInvoice
+                        breakdownEpexCorrection
+                        breakdownFrankSlim
+                        breakdownTradingResult
+                        chargedVolume
+                        dischargedVolume%s
+                    }
+                }
+            """ % intervals,
+            "operationName": "SmartBatterySession",
+            "variables": {
+                "deviceId": device_id,
+                "date": date.strftime('%Y-%m-%d'),
             }
         }
 

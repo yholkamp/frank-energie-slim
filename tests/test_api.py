@@ -1,3 +1,5 @@
+import json
+import os
 import unittest
 from unittest.mock import patch
 from datetime import datetime
@@ -109,6 +111,42 @@ class TestFrankEnergie(unittest.TestCase):
         end_date = datetime(2025, 4, 10)
         sessions = client.get_smart_battery_sessions("Battery1", start_date, end_date)
         self.assertEqual(sessions['data']['smartBatterySessions']['deviceId'], "Battery1")
+
+    @patch('custom_components.frank_energie_slim.api.requests.post')
+    def test_single_session_lookup(self, mock_post):
+        with open(os.path.join(os.path.dirname(__file__), 'batterysession.congestion.response.json')) as f:
+            mock_post.return_value.json.return_value = json.load(f)
+        client = FrankEnergie()
+        client.auth = {'authToken': 'test_auth_token'}
+
+        response = client.get_smart_battery_session("Battery1", datetime(2026, 11, 10))
+
+        request = mock_post.call_args.kwargs['json']
+        self.assertEqual(request['variables'], {"deviceId": "Battery1", "date": "2026-11-10"})
+        self.assertIn("breakdownCongestionCompensation", request['query'])
+        self.assertIn("isCongestion", request['query'])
+        session = response['data']['smartBatterySession']
+        self.assertEqual(session['breakdownCongestionCompensation']['amount'], 0.42)
+
+        client.get_smart_battery_session("Battery1", datetime(2026, 11, 10), False)
+        self.assertNotIn("intervals", mock_post.call_args.kwargs['json']['query'])
+        self.assertIn("breakdownTradingResult", mock_post.call_args.kwargs['json']['query'])
+
+    @patch('custom_components.frank_energie_slim.api.requests.post')
+    def test_queries_request_congestion_fields(self, mock_post):
+        mock_post.return_value.json.return_value = {"data": {}}
+        client = FrankEnergie()
+        client.auth = {'authToken': 'test_auth_token'}
+
+        client.get_smart_battery_details("Battery1")
+        details_query = mock_post.call_args.kwargs['json']['query']
+        client.get_smart_battery_sessions("Battery1", datetime(2026, 11, 1), datetime(2026, 11, 10))
+        sessions_query = mock_post.call_args.kwargs['json']['query']
+
+        self.assertIn("congestionSteeringEnabled", details_query)
+        self.assertIn("gridCongestionStatus", details_query)
+        for field in ["periodBreakdownCongestionCompensation", "periodChargedVolume", "periodDischargedVolume", "periodSavings", "status"]:
+            self.assertIn(field, sessions_query)
 
 if __name__ == "__main__":
     unittest.main()

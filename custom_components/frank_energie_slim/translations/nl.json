@@ -38,6 +38,50 @@
       },
       "last_update": {
         "name": "Laatste update"
+      },
+      "battery_result_today": {
+        "name": "Batterijresultaat vandaag"
+      },
+      "congestion_compensation_today": {
+        "name": "Netcongestievergoeding vandaag"
+      },
+      "savings_today": {
+        "name": "Besparing vandaag"
+      },
+      "bonus_today": {
+        "name": "Bonus vandaag"
+      },
+      "discount_invoice_today": {
+        "name": "Factuurkorting vandaag"
+      },
+      "charged_today": {
+        "name": "Geladen vandaag"
+      },
+      "discharged_today": {
+        "name": "Ontladen vandaag"
+      },
+      "grid_congestion_status": {
+        "name": "Netcongestiestatus"
+      },
+      "yesterday_battery_result": {
+        "name": "Batterijresultaat gisteren"
+      },
+      "yesterday_congestion_compensation": {
+        "name": "Netcongestievergoeding gisteren"
+      },
+      "congestion_compensation_month": {
+        "name": "Netcongestievergoeding deze maand"
+      },
+      "recent_days": {
+        "name": "Nog niet definitieve dagen"
+      }
+    },
+    "binary_sensor": {
+      "grid_congestion_active": {
+        "name": "Netcongestie actief"
+      },
+      "congestion_steering_enabled": {
+        "name": "Netcongestiesturing ingeschakeld"
       }
     }
   }
